@@ -1,0 +1,603 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Provenance: is this code AI-written?</title>
+<style>
+:root{
+  --bg:#e8ecf2; --panel:#f6f8fb; --ink:#101828; --muted:#566074; --line:#c7d0dd;
+  --human:#08796b; --human-t:#d6efe9; --ai:#b4235f; --ai-t:#f7dce8; --focus:#2b46d9;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+  --sans:"Avenir Next","Segoe UI",system-ui,-apple-system,Roboto,"Helvetica Neue",sans-serif;
+  --serif:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+}
+@media (prefers-color-scheme:dark){
+  :root{--bg:#0e131f; --panel:#161d2c; --ink:#e7ebf3; --muted:#97a3ba; --line:#2b3550;
+    --human:#45cdb7; --human-t:#123a36; --ai:#ff7aa9; --ai-t:#43182f; --focus:#8ea2ff;}
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 var(--sans)}
+button,input,textarea{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.wrap{max-width:1120px;margin:0 auto;padding:28px 18px 60px}
+header h1{font:700 clamp(28px,5vw,44px)/1.05 var(--serif);margin:0 0 8px;letter-spacing:-.01em}
+header p{margin:0;color:var(--muted);max-width:60ch}
+.grid{display:grid;grid-template-columns:minmax(0,380px) minmax(0,1fr);gap:22px;margin-top:26px;align-items:start}
+@media (max-width:860px){.grid{grid-template-columns:1fr}}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:18px}
+.panel h2{font:600 15px/1.2 var(--sans);margin:0 0 12px}
+.tabs{display:flex;gap:4px;margin-bottom:14px;border-bottom:1px solid var(--line)}
+.tab{background:none;border:0;padding:8px 12px;cursor:pointer;color:var(--muted);border-bottom:3px solid transparent;margin-bottom:-1px}
+.tab[aria-selected=true]{color:var(--ink);border-bottom-color:var(--ink);font-weight:600}
+#drop{border:2px dashed var(--line);border-radius:6px;padding:26px 14px;text-align:center;cursor:pointer;transition:border-color .15s,background .15s}
+#drop.over{border-color:var(--ink);background:var(--bg)}
+#drop strong{display:block;font-size:17px;margin-bottom:4px}
+#drop span{color:var(--muted);font-size:14px}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.btn{background:var(--ink);color:var(--bg);border:0;border-radius:4px;padding:9px 14px;cursor:pointer;font-weight:600}
+.btn.ghost{background:none;color:var(--ink);border:1px solid var(--line)}
+.btn:disabled{opacity:.5;cursor:default}
+textarea{width:100%;min-height:200px;resize:vertical;background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:10px;font:13px/1.45 var(--mono)}
+.note{font-size:13px;color:var(--muted);margin:14px 0 0}
+.hidden{display:none!important}
+#status{font-size:14px;color:var(--muted);margin-top:10px;min-height:20px}
+/* result */
+.empty{color:var(--muted);padding:30px 6px}
+.verdict{display:grid;grid-template-columns:auto 1fr;gap:6px 20px;align-items:center}
+.score{font:700 clamp(64px,12vw,96px)/.9 var(--serif);font-variant-numeric:tabular-nums}
+.verdict h2{font:600 clamp(22px,3.4vw,30px)/1.15 var(--serif);margin:0 0 4px}
+.verdict p{margin:0;color:var(--muted);font-size:14px}
+.ruler{grid-column:1/-1;position:relative;margin-top:18px;height:34px}
+.ruler .bar{position:absolute;left:0;right:0;top:12px;height:10px;border-radius:2px;
+  background:linear-gradient(90deg,var(--human),var(--line) 50%,var(--ai));opacity:.9}
+.ruler .ticks{position:absolute;left:0;right:0;top:8px;height:18px;
+  background:repeating-linear-gradient(90deg,var(--ink) 0 1px,transparent 1px 10%);opacity:.5}
+.ruler .pin{position:absolute;top:0;width:0;height:34px;border-left:3px solid var(--ink);transition:left .5s cubic-bezier(.2,.8,.2,1)}
+.ruler .pin::after{content:"";position:absolute;left:-8px;top:-2px;border:6px solid transparent;border-top-color:var(--ink);border-width:9px 6.5px 0}
+.rlabels{grid-column:1/-1;display:flex;justify-content:space-between;font-size:13px;color:var(--muted)}
+.stats{display:flex;flex-wrap:wrap;gap:6px 18px;margin:16px 0 0;padding:0;list-style:none;font-size:13px;color:var(--muted)}
+.stats b{color:var(--ink);font-variant-numeric:tabular-nums}
+h3{font:600 15px/1.2 var(--sans);margin:26px 0 10px}
+.diff{border:1px solid var(--line);border-radius:4px;overflow:hidden}
+.hunk{display:grid;grid-template-columns:62px 1fr;border-bottom:1px solid var(--line);font-size:14px}
+.hunk:last-child{border-bottom:0}
+.hunk .pts{font:600 13px/1.5 var(--mono);padding:8px 10px;text-align:right;white-space:nowrap}
+.hunk .body{padding:8px 12px 8px 4px}
+.hunk.pos{background:var(--ai-t)} .hunk.pos .pts{color:var(--ai)}
+.hunk.neg{background:var(--human-t)} .hunk.neg .pts{color:var(--human)}
+.hunk summary{cursor:pointer;list-style:none}
+.hunk summary::-webkit-details-marker{display:none}
+.hunk summary::after{content:" show lines";color:var(--muted);font-size:12px;margin-left:6px}
+.hunk details[open] summary::after{content:" hide lines"}
+.hunk code{display:block;font:12px/1.5 var(--mono);white-space:pre-wrap;word-break:break-all;margin-top:4px;color:var(--ink);opacity:.85}
+.hunk .fcount{color:var(--muted);font-size:12px}
+.files{border:1px solid var(--line);border-radius:4px}
+.files details{border-bottom:1px solid var(--line)}
+.files details:last-child{border-bottom:0}
+.files summary{display:grid;grid-template-columns:minmax(0,1fr) 90px 44px;gap:10px;align-items:center;padding:9px 12px;cursor:pointer;list-style:none;font-size:14px}
+.files summary::-webkit-details-marker{display:none}
+.fname{font-family:var(--mono);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mini{height:6px;background:var(--line);border-radius:3px;position:relative}
+.mini i{position:absolute;left:0;top:0;bottom:0;border-radius:3px;background:var(--ai)}
+.mini.low i{background:var(--human)}
+.fscore{font:600 14px var(--mono);text-align:right}
+.files .inner{padding:4px 12px 12px}
+.files .inner .diff{margin-top:6px}
+.small{font-size:13px;color:var(--muted)}
+.caveat{margin-top:26px;padding:12px 14px;border-left:4px solid var(--ink);background:var(--bg);font-size:14px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Provenance</h1>
+    <p>Drop in a zip, a folder or any code file. It scores how much the style looks machine-written and lists the evidence behind the score. Everything runs in your browser; nothing is uploaded.</p>
+  </header>
+
+  <div class="grid">
+    <section class="panel" aria-label="Input">
+      <div class="tabs" role="tablist">
+        <button class="tab" role="tab" id="tab-files" aria-selected="true" aria-controls="pane-files">Files</button>
+        <button class="tab" role="tab" id="tab-paste" aria-selected="false" aria-controls="pane-paste">Paste code</button>
+      </div>
+      <div id="pane-files" role="tabpanel" aria-labelledby="tab-files">
+        <div id="drop" tabindex="0" role="button" aria-label="Choose files or drop them here">
+          <strong>Drop a .zip or code files</strong>
+          <span>or click to choose. Python, JS, TS, HTML, CSS, Java, C, C++, C#, Go, Rust, PHP, Ruby, Arduino, and more.</span>
+        </div>
+        <input id="pick" type="file" multiple hidden>
+        <input id="pickdir" type="file" webkitdirectory hidden>
+        <div class="row"><button class="btn ghost" id="folderBtn" type="button">Choose a folder</button></div>
+      </div>
+      <div id="pane-paste" role="tabpanel" aria-labelledby="tab-paste" class="hidden">
+        <label for="code" class="small">Paste one file</label>
+        <textarea id="code" spellcheck="false" placeholder="Paste code here"></textarea>
+        <div class="row">
+          <select id="lang" aria-label="Language" class="btn ghost">
+            <option value="py">Python</option><option value="js" selected>JavaScript / TypeScript</option>
+            <option value="html">HTML</option><option value="css">CSS</option><option value="c">Java / C / C++ / C# / Go / Rust</option>
+          </select>
+          <button class="btn" id="runPaste" type="button">Check</button>
+        </div>
+      </div>
+      <div class="row">
+        <button class="btn ghost" id="sampleAI" type="button">Try an AI-style sample</button>
+        <button class="btn ghost" id="sampleHuman" type="button">Try a hand-typed sample</button>
+      </div>
+      <div id="status" role="status" aria-live="polite"></div>
+      <p class="note">Short files give weak results. Zips are scanned for source files only; <code>node_modules</code>, build folders, images, minified and lock files are skipped.</p>
+    </section>
+
+    <section class="panel" aria-label="Result" id="result">
+      <div class="empty">Results appear here.</div>
+    </section>
+  </div>
+</div>
+
+<script>
+/*ANALYZER_START*/
+const EXT_LANG={js:'js',mjs:'js',cjs:'js',jsx:'js',ts:'js',tsx:'js',vue:'html',svelte:'html',html:'html',htm:'html',
+ css:'css',scss:'css',less:'css',py:'py',rb:'py',sh:'py',bash:'py',pl:'py',r:'py',java:'c',kt:'c',c:'c',h:'c',cpp:'c',cc:'c',
+ hpp:'c',cs:'c',go:'c',rs:'c',php:'c',swift:'c',ino:'c',dart:'c',scala:'c',lua:'lua',sql:'lua'};
+const LINE_C={js:'//',c:'//',html:'//',py:'#',lua:'--',css:null};
+const FN_RE={
+ js:/^\s*(?:export\s+)?(?:async\s+)?function\s*\*?\s*\w+|^\s*(?:export\s+)?(?:const|let|var)\s+\w+\s*=\s*(?:async\s*)?(?:\([^)]*\)|\w+)\s*=>|^\s*(?:async\s+)?(?!if\b|for\b|while\b|switch\b|catch\b|return\b|else\b|function\b)[A-Za-z_$][\w$]*\s*\([^)]*\)\s*\{\s*$/,
+ py:/^\s*(?:async\s+)?def\s+\w+/,
+ c:/^\s*(?:(?:public|private|protected|static|final|override|virtual|async|inline|extern|const)\s+)*[\w<>\[\],.*&:]+\s+\**\w+\s*\([^;]*\)\s*(?:const\s*)?\{?\s*$|^\s*func\s+|^\s*(?:pub\s+)?fn\s+\w+/,
+ lua:/^\s*(?:local\s+)?function\s+\w+/,css:/$^/
+};
+FN_RE.html=FN_RE.js;
+const NOT_FN=/^\s*(return|else|if|for|while|switch|catch|new|throw|delete|case)\b/;
+const WHAT_RE=/^(?:the\s+)?(initiali[sz]e|init\b|define|create|set up|setup|set\b|get\b|gets\b|loop (?:through|over)|iterate|check (?:if|whether)|return(?:s)?\b|import|call(?:s)?\b|update|add\b|adds\b|remove|increment|decrement|calculate|compute|handle|print|display|render|declare|assign|store|find|extract|convert|parse|validate|ensure|make sure|main function|helper function|constants?\b|variables?\b|this (?:function|method|class|code|block|section)|function to|class to)/i;
+const PHRASE_RE=/\b(certainly|here'?s (?:the|a|an|your)|as an ai|i hope this helps|feel free to|let'?s (?:dive|delve|break)|delve|seamless(?:ly)?|robust (?:and|solution|error|handling)|comprehensive|leverag(?:e|es|ing)|utili[sz](?:e|es|ing)|streamlin(?:e|es|ing)|production[- ]ready|best practices?|ensures? that|gracefully|state[- ]of[- ]the[- ]art|cutting[- ]edge|under the hood|modular and|absolutely right|great question)\b/ig;
+const EMOJI_RE=/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B50}\u{2190}-\u{21FF}\u{2705}\u{274C}]/u;
+const CASUAL_RE=/\b(?:todo|fixme|hack|xxx|idk|wtf|lol|temp fix|dont touch|don't touch|not sure why|no idea|ugh|bruh|hmm|fix later)\b/i;
+const COMMENTED_CODE=/^(?:[\w.$\[\]]+\s*(?:=|\+=|-=)\s*\S.*|[\w.$]+\([^)]*\)\s*;?|(?:const|let|var|def|if|for|while|return|print|console\.\w+)\b.*)$/;
+const CRYPTIC_OK=new Set(['i','j','k','n','m','x','y','z','e','a','b','c','s','t','dx','dy','id','fn','cb','el','db','ui','io','pi','ok','tx','rx','w','h','r','g','p','q','v','d','f','l','u','o']);
+
+function scan(src,lang){
+  const lines=src.replace(/\r\n?/g,'\n').split('\n');
+  const info=lines.map(()=>({k:'blank',t:''}));
+  const lc=LINE_C[lang];
+  let inBlock=false,inHtml=false,inDoc=false,dq='',seenCode=false;
+  for(let i=0;i<lines.length;i++){
+    const raw=lines[i],t=raw.trim();
+    if(!t){info[i]={k:'blank',t:''};continue}
+    const head=!seenCode;
+    if(inDoc){info[i]={k:'doc',t:t.replace(/["']{3}/g,''),head};if(t.includes(dq))inDoc=false;continue}
+    if(inBlock){info[i]={k:'comment',t:t.replace(/^\*+\s?/,'').replace(/\*\/\s*$/,''),head,jsdoc:true};if(t.includes('*/'))inBlock=false;continue}
+    if(inHtml){info[i]={k:'comment',t:t.replace(/-->\s*$/,''),head};if(t.includes('-->'))inHtml=false;continue}
+    if(lang==='py'){
+      const m=t.match(/^[rbfu]*("""|''')/i);
+      if(m){dq=m[1];const rest=t.slice(m[0].length);info[i]={k:'doc',t:rest.replace(/["']{3}.*$/,''),head};if(!rest.includes(dq))inDoc=true;continue}
+      if(i===0&&t.startsWith('#!')){info[i]={k:'comment',t:'',head:true};continue}
+    }
+    if(lc&&t.startsWith(lc)){info[i]={k:'comment',t:t.slice(lc.length).trim(),head};continue}
+    if(lang!=='py'&&lang!=='lua'&&t.startsWith('/*')){
+      info[i]={k:'comment',t:t.replace(/^\/\*+\s?/,'').replace(/\*\/\s*$/,''),head,jsdoc:t.startsWith('/**')};
+      if(!t.includes('*/'))inBlock=true;continue}
+    if(lang==='html'&&t.startsWith('<!--')){
+      info[i]={k:'comment',t:t.replace(/^<!--\s?/,'').replace(/-->\s*$/,''),head};if(!t.includes('-->'))inHtml=true;continue}
+    seenCode=true;
+    let trailing=null;
+    const mk=lc?(lc==='#'?/\s#\s?(.*)$/:lc==='--'?/\s--\s?(.*)$/:/[^:'"]\s*\/\/\s?(.*)$/):null;
+    if(mk){const m=raw.match(mk);if(m){const before=raw.slice(0,m.index+1);
+      if(((before.match(/"/g)||[]).length%2===0)&&((before.match(/'/g)||[]).length%2===0))trailing=m[1]}}
+    info[i]={k:'code',t:raw,trailing};
+  }
+  return {lines,info};
+}
+
+function analyze(src,name){
+  const ext=(name.split('.').pop()||'').toLowerCase();
+  const lang=EXT_LANG[ext]||(/^\s*(def |import |from )/m.test(src)?'py':'js');
+  const {lines,info}=scan(src,lang);
+  const reasons=[];
+  const add=(id,pts,text,ex)=>{if(pts)reasons.push({id,pts:Math.round(pts*10)/10,text,ex:(ex||[]).slice(0,3)})};
+  const exOf=idx=>idx.slice(0,3).map(i=>({line:i+1,text:lines[i].trim().slice(0,110)}));
+  const codeIdx=[],comIdx=[],docIdx=[],trailIdx=[];
+  info.forEach((o,i)=>{
+    if(o.k==='code'){codeIdx.push(i);if(o.trailing)trailIdx.push(i)}
+    else if((o.k==='comment'||o.k==='doc')&&!o.head)(o.k==='doc'?docIdx:comIdx).push(i);
+  });
+  const code=codeIdx.length;
+  const allCom=comIdx.concat(docIdx);
+  const comCount=comIdx.length+docIdx.length+trailIdx.length;
+  const ratio=comCount/Math.max(code,1);
+  const comTexts=[];
+  allCom.forEach(i=>{if(info[i].t)comTexts.push({i,t:info[i].t})});
+  trailIdx.forEach(i=>{if(info[i].trailing)comTexts.push({i,t:info[i].trailing})});
+  const prose=comTexts.filter(c=>c.t.length>=3&&!/^[-=#*_~─━═\s]+$/.test(c.t));
+
+  // ---- comment amount
+  if(code>=20){
+    const pct=Math.round(ratio*100);
+    if(ratio>=0.30)add('density',4,`Comments make up ${pct}% of the code (very high)`,exOf(allCom));
+    else if(ratio>=0.20)add('density',3,`Comments make up ${pct}% of the code (high)`,exOf(allCom));
+    else if(ratio>=0.13)add('density',1.8,`Comments make up ${pct}% of the code (above typical hand-written)`,exOf(allCom));
+    else if(ratio>=0.08)add('density',0.6,`Comments make up ${pct}% of the code`,[]);
+    else if(code>=60&&ratio<=0.02)add('nocomments',-2.5,`Almost no comments in ${code} lines of code`,[]);
+    else if(code>=60&&ratio<=0.05)add('fewcomments',-1.2,`Very few comments (${pct}% of the code)`,[]);
+  }
+  // ---- what-vs-why comments
+  if(prose.length>=4){
+    const w=prose.filter(c=>WHAT_RE.test(c.t));
+    const sh=w.length/prose.length;
+    if(sh>=0.45)add('what',2.5,`${Math.round(sh*100)}% of comments just restate the next line ("Initialize...", "Loop through...")`,w.slice(0,3).map(c=>({line:c.i+1,text:c.t.slice(0,110)})));
+    else if(sh>=0.25)add('what',1.5,`${Math.round(sh*100)}% of comments restate what the code does`,w.slice(0,3).map(c=>({line:c.i+1,text:c.t.slice(0,110)})));
+  }
+  // ---- banners and steps
+  const banners=comTexts.filter(c=>/[=\-#*~_─━═]{4,}/.test(c.t)||/^\s*[-=#]{2,}\s*\w.*\s*[-=#]{2,}\s*$/.test(c.t));
+  if(banners.length>=7)add('banner',3,`${banners.length} divider/banner comments (e.g. "===== SECTION =====")`,banners.map(c=>({line:c.i+1,text:c.t.slice(0,110)})));
+  else if(banners.length>=3)add('banner',1.8,`${banners.length} divider/banner comments`,banners.map(c=>({line:c.i+1,text:c.t.slice(0,110)})));
+  const steps=comTexts.filter(c=>/^(?:step\s*\d+|\d+[.)]\s+\w)/i.test(c.t));
+  if(steps.length>=3)add('steps',1.2,`${steps.length} numbered "Step N" comments, tutorial style`,steps.map(c=>({line:c.i+1,text:c.t.slice(0,110)})));
+  // ---- functions and docs
+  const fre=FN_RE[lang]||FN_RE.js;
+  const fns=[];
+  for(const i of codeIdx){const l=lines[i];if(fre.test(l)&&!NOT_FN.test(l))fns.push(i)}
+  let documented=0,docStyle=0,jsdocCount=0,typed=0,pyDefs=0;
+  for(const i of fns){
+    let p=i-1;while(p>=0&&info[p].k==='blank')p--;
+    let d=p>=0&&(info[p].k==='comment'&&!info[p].head);
+    if(lang==='py'){let n=i+1;while(n<lines.length&&info[n].k==='blank')n++;if(n<lines.length&&info[n].k==='doc')d=true}
+    if(d)documented++;
+    if(p>=0&&info[p].jsdoc&&/@param|@returns?/.test(lines.slice(Math.max(0,p-12),p+1).join('\n')))jsdocCount++;
+    if(lang==='py'){pyDefs++;const sig=lines[i];if(/->/.test(sig)&&(!/\(\s*(self|cls)?\s*\)/.test(sig))?/:\s*\w/.test(sig):/->/.test(sig))typed++}
+  }
+  if(fns.length>=5&&documented/fns.length>=0.85)add('uniformdoc',2.2,`${documented} of ${fns.length} functions have a comment or docstring (very uniform)`,exOf(fns));
+  if(lang==='py'&&pyDefs>=3){
+    const docs=docIdx.filter(i=>!info[i].head);
+    const sect=docs.filter(i=>/^(Args|Arguments|Returns?|Raises|Parameters|Yields):?\s*$|^:param\s/.test(info[i].t.trim())).length;
+    if(sect>=2)add('docsections',2.5,`Docstrings use templated sections (Args / Returns / Raises) ${sect} times`,exOf(docs.filter(i=>/^(Args|Returns?|Raises)/.test(info[i].t.trim()))));
+    if(typed/pyDefs>=0.9&&pyDefs>=4)add('hints',1.5,`Nearly every function has full type hints (${typed} of ${pyDefs})`,exOf(fns));
+  }
+  if(lang!=='py'&&jsdocCount>=Math.max(3,0.5*fns.length))add('jsdoc',2.2,`JSDoc blocks with @param/@returns on ${jsdocCount} functions`,[]);
+  // ---- error handling
+  const catchRe=lang==='py'?/^\s*except\b/:/\bcatch\s*(\([^)]*\))?\s*\{?/;
+  let catches=0,logOnly=0;const cEx=[];
+  for(const i of codeIdx){if(catchRe.test(lines[i])){catches++;cEx.push(i);
+    const nxt=lines.slice(i,i+3).join(' ');if(/console\.(error|log|warn)|print\(|logger\.|logging\.|System\.err|printStackTrace|log\.(error|warn)/.test(nxt))logOnly++}}
+  if(catches>=3){const per=catches/code*100;
+    if(per>=6)add('catch',2.5,`${catches} catch/except blocks in ${code} lines, mostly just logging`,exOf(cEx));
+    else if(per>=3)add('catch',1.5,`${catches} catch/except blocks in ${code} lines (defensive everywhere)`,exOf(cEx))}
+  // ---- tutorial structure
+  if(lang==='py'&&/if __name__\s*==\s*['"]__main__['"]/.test(src)&&/def main\s*\(/.test(src))add('main',1.2,'Tutorial layout: def main() plus the __main__ guard',[]);
+  const exUse=comTexts.filter(c=>/example usage|usage example|^example:|^usage:/i.test(c.t));
+  if(exUse.length)add('exusage',1.5,'"Example usage" block left in the file',exUse.map(c=>({line:c.i+1,text:c.t.slice(0,110)})));
+  // ---- chatbot phrases and symbols
+  const strings=[];
+  codeIdx.forEach(i=>{const re=/(["'`])((?:\\.|(?!\1)[^\\\n]){6,})\1/g;let m;while((m=re.exec(lines[i])))strings.push({i,t:m[2]})});
+  const textBits=comTexts.concat(strings);
+  const phr=[];const seen=new Set();
+  textBits.forEach(b=>{let m;PHRASE_RE.lastIndex=0;while((m=PHRASE_RE.exec(b.t))){const k=m[0].toLowerCase();if(!seen.has(k)){seen.add(k);phr.push({line:b.i+1,text:b.t.slice(0,110)})}}});
+  if(phr.length)add('phrases',Math.min(4,1.2*phr.length),`Chatbot-style wording: ${[...seen].slice(0,5).map(s=>'"'+s+'"').join(', ')}`,phr);
+  const emo=textBits.filter(b=>EMOJI_RE.test(b.t));
+  if(emo.length)add('emoji',Math.min(3,0.8*emo.length),`${emo.length} comment/log lines with emoji or arrow symbols`,emo.map(b=>({line:b.i+1,text:b.t.slice(0,110)})));
+  const dash=comTexts.filter(c=>/\u2014/.test(c.t));
+  if(dash.length>=2)add('emdash',0.8,`${dash.length} comments use em dashes`,dash.map(b=>({line:b.i+1,text:b.t.slice(0,110)})));
+  // ---- naming
+  const ids=[];
+  const idRes=lang==='py'?[/^\s*def\s+(\w+)/,/^\s*([A-Za-z_]\w*)\s*(?::[^=]+)?=[^=]/]:
+    [/\b(?:const|let|var|int|float|double|char|bool|boolean|String|auto|val)\s+([A-Za-z_$][\w$]*)/g,/\bfunction\s+([A-Za-z_$][\w$]*)/g];
+  codeIdx.forEach(i=>{idRes.forEach(re=>{re.lastIndex=0;let m;if(re.global){while((m=re.exec(lines[i])))ids.push({n:m[1],i})}else{m=re.exec(lines[i]);if(m)ids.push({n:m[1],i})}})});
+  const uniq=new Map();ids.forEach(o=>{if(!uniq.has(o.n))uniq.set(o.n,o.i)});
+  const names=[...uniq.keys()].filter(n=>n.length>0);
+  if(names.length>=8){
+    const avg=names.reduce((a,n)=>a+n.length,0)/names.length;
+    const longN=names.filter(n=>n.length>=18);
+    if(avg>=13)add('longnames',2,`Identifier names are long and descriptive (average ${avg.toFixed(1)} characters)`,longN.slice(0,3).map(n=>({line:uniq.get(n)+1,text:n})));
+    else if(avg>=11)add('longnames',0.8,`Identifier names are fairly long (average ${avg.toFixed(1)} characters)`,[]);
+    const cry=names.filter(n=>n.length<=3&&!CRYPTIC_OK.has(n.toLowerCase()));
+    if(cry.length>=4&&cry.length/names.length>=0.2)add('cryptic',-2,`${cry.length} short cryptic names (${cry.slice(0,6).join(', ')}) like a person who knows the code by heart`,cry.slice(0,3).map(n=>({line:uniq.get(n)+1,text:n})));
+    const generic=names.filter(n=>/^(data|result|results|temp|tmp|value|values|item|items|output|response|obj|val|res|ret)\d*$/i.test(n));
+    if(generic.length>=4&&generic.length/names.length>=0.2)add('generic',1,`Many generic names (${generic.slice(0,4).join(', ')})`,[]);
+    const camel=names.filter(n=>/^[a-z]+[A-Z]/.test(n)).length,snake=names.filter(n=>/^[a-z]+_[a-z]/.test(n)).length;
+    if(camel>=3&&snake>=3)add('casemix',-1.2,`Mixes camelCase (${camel}) and snake_case (${snake}); people drift, models stay consistent`,[]);
+  }
+  const consts=names.filter(n=>/^[A-Z][A-Z0-9_]{3,}$/.test(n));
+  if(consts.length>=6&&consts.length/code*100>=4)add('consts',0.8,`${consts.length} named constants (${(consts.length/code*100).toFixed(0)} per 100 lines)`,[]);
+  // ---- formatting habits (human leftovers)
+  const nonBlank=lines.filter((_,i)=>info[i].k!=='blank').length;
+  const trail=[];lines.forEach((l,i)=>{if(info[i].k!=='blank'&&/[ \t]+$/.test(l))trail.push(i)});
+  const tabs=lines.filter(l=>/^\t/.test(l)).length,sp=lines.filter(l=>/^ {2,}\S/.test(l)).length;
+  let tight=[],spaced=0;
+  if(lang==='js'||lang==='c'||lang==='py'){
+    codeIdx.forEach(i=>{
+      const l=lines[i].replace(/(["'`])(?:\\.|(?!\1).)*\1/g,'""');
+      if(lang==='py'&&/^\s*(def|class|lambda)\b/.test(l))return;
+      const tre=lang==='py'?/^\s*[\w.\[\]]+=(?!=)\S/:/(?:^|[\s,;(])[A-Za-z_$][\w$.\[\]]*=(?![=>])\S/;
+      if(tre.test(l)&&!/\bfor\s*\(.*=/.test(l)&&!/^\s*<\w/.test(l))tight.push(i);
+      if(/\s=\s/.test(l)&&!/=>/.test(l))spaced++;
+    });
+  }
+  let mixedFmt=false;
+  if(tight.length>=3&&spaced>=8&&tight.length/(tight.length+spaced)>=0.05){
+    mixedFmt=true;
+    add('spacing',tight.length/(tight.length+spaced)>=0.1?-2.5:-2,`Inconsistent spacing around "=": ${tight.length} tight (a=1) vs ${spaced} spaced (a = 1); formatters never do this`,exOf(tight));
+  }
+  if(trail.length>=3&&trail.length/Math.max(nonBlank,1)>=0.03){mixedFmt=true;add('trailing',-2,`${trail.length} lines end with stray spaces`,exOf(trail))}
+  if(tabs>=5&&sp>=5){mixedFmt=true;add('tabsmix',-1.5,'Mixes tab and space indentation',[])}
+  if(/\n\s*\n\s*\n\s*\n/.test(src.replace(/\r/g,'')))add('blanks',-0.8,'Three or more blank lines in a row (stray typing habit)',[]);
+  if(lang==='js'){
+    const stm=[];let semi=0;
+    codeIdx.forEach(i=>{const t=lines[i].trim();if(/^(?:const|let|var|return|[\w.$\[\]]+\s*(?:[+\-*\/]?=)[^=>]|[\w.$]+\(.*\))/.test(t)&&!/^(if|for|while|else)\b/.test(t)){
+      if(/;$/.test(t))semi++;else if(!/[{},(\[:+\-*\/&|?]$/.test(t))stm.push(i)}});
+    const tot=semi+stm.length;
+    if(semi>=8&&stm.length>=8&&Math.min(semi,stm.length)/tot>=0.15){mixedFmt=true;add('semis',-1.8,`Semicolons used on ${semi} lines but skipped on ${stm.length}`,exOf(stm))}
+  }
+  if(lang==='js'||lang==='py'){
+    let sq=0,dq2=0;codeIdx.forEach(i=>{const l=lines[i];sq+=(l.match(/'[^'\\\n]*'/g)||[]).length;dq2+=(l.match(/"[^"\\\n]*"/g)||[]).length});
+    if(sq>=8&&dq2>=8&&Math.min(sq,dq2)/(sq+dq2)>=0.25)add('quotes',-1,`Mixes single and double quotes (${sq} vs ${dq2})`,[]);
+  }
+  if(!mixedFmt&&lines.length>=120&&trail.length===0&&tight.length===0)add('regular',0.8,'Formatting is perfectly regular (but formatters do this too)',[]);
+  // ---- human leftovers
+  const cc=comTexts.filter(c=>c.t.length>2&&COMMENTED_CODE.test(c.t)&&/[(=;]/.test(c.t)&&c.t.split(' ').length<8&&!/^(example|e\.g\.)/i.test(c.t));
+  if(cc.length>=2)add('deadcode',-2,`${cc.length} lines of commented-out code (old attempts left behind)`,cc.map(c=>({line:c.i+1,text:c.t.slice(0,110)})));
+  else if(cc.length===1)add('deadcode',-0.8,'Commented-out code left behind',cc.map(c=>({line:c.i+1,text:c.t.slice(0,110)})));
+  const dbg=[];codeIdx.forEach(i=>{if(/console\.log\(\s*["'`](?:here|test|debug|hi|works?|wtf|asd+|ok|\d+|x|a)["'`]\s*\)|print\(\s*["'](?:here|test|debug|hi|works?|wtf|asd+|ok|\d+)["']\s*\)/i.test(lines[i]))dbg.push(i)});
+  if(dbg.length)add('debug',-1.5,'Debug leftovers like console.log("here")',exOf(dbg));
+  const cas=comTexts.filter(c=>CASUAL_RE.test(c.t));
+  if(cas.length>=3)add('casual',-2,`${cas.length} casual notes (TODO, idk, hack, fix later)`,cas.map(c=>({line:c.i+1,text:c.t.slice(0,110)})));
+  else if(cas.length>=1)add('casual',-1.2,'Casual note-to-self comments (TODO, idk, hack)',cas.map(c=>({line:c.i+1,text:c.t.slice(0,110)})));
+  if(prose.length>=4){
+    const low=prose.filter(c=>/^[a-z]/.test(c.t));
+    if(low.length/prose.length>=0.6)add('lower',-1.2,`${Math.round(low.length/prose.length*100)}% of comments start lowercase, like quick personal notes`,low.slice(0,3).map(c=>({line:c.i+1,text:c.t.slice(0,110)})));
+  }
+  // ---- html/css boilerplate
+  if(lang==='html'||lang==='css'||/<style/i.test(src)){
+    let h=0;const hs=[];
+    if(/-apple-system/.test(src)&&/BlinkMacSystemFont/.test(src)){h+=1;hs.push('system font stack')}
+    if((src.match(/--(?:primary|secondary|accent|bg|text|surface|border)[\w-]*\s*:/g)||[]).length>=6){h+=1;hs.push('many design-token variables')}
+    if((src.match(/transition:\s*all\s+[\d.]+s/g)||[]).length>=3){h+=1;hs.push('transition: all repeated')}
+    if((src.match(/linear-gradient\(\s*135deg/g)||[]).length>=2){h+=1;hs.push('135deg gradients')}
+    if((src.match(/box-shadow:\s*0\s+\d+px\s+\d+px\s+rgba/g)||[]).length>=3&&(src.match(/border-radius:\s*(?:8|12|16)px/g)||[]).length>=3){h+=1;hs.push('soft shadows on rounded cards')}
+    if(h)add('webkit',Math.min(3,h),`Common generated-page styling: ${hs.join(', ')}`,[]);
+  }
+  // ---- score
+  let S=reasons.reduce((a,r)=>a+r.pts,0);
+  const scale=code<15?0.35:code<40?0.65:code<80?0.85:1;
+  S=Math.max(-9,Math.min(15,S*scale));
+  const score=Math.round(100/(1+Math.exp(-(S-3)/2.5)));
+  reasons.sort((a,b)=>Math.abs(b.pts)-Math.abs(a.pts));
+  return {name,lang,lines:lines.length,code,comments:comCount,ratio,score,reasons,tooShort:code<5};
+}
+
+function verdict(score){
+  if(score<30)return 'Reads as human-written';
+  if(score<45)return 'Leans human';
+  if(score<60)return 'Unclear';
+  if(score<75)return 'Leans AI-assisted';
+  return 'Reads as AI-written';
+}
+function confidence(code,score){
+  if(code<25)return 'Low (very short)';
+  if(Math.abs(score-50)<12)return 'Low (mixed signals)';
+  if(code<80)return 'Medium';
+  return Math.abs(score-50)>=25?'Good':'Medium';
+}
+function aggregate(files){
+  const ok=files.filter(f=>!f.tooShort);
+  if(!ok.length)return null;
+  let sw=0,ss=0,code=0,lines=0;
+  ok.forEach(f=>{const w=Math.min(f.code,600);sw+=w;ss+=w*f.score;code+=f.code;lines+=f.lines});
+  const score=Math.round(ss/sw);
+  const byId=new Map();
+  ok.forEach(f=>f.reasons.forEach(r=>{
+    const o=byId.get(r.id)||{id:r.id,pts:0,n:0,text:r.text,ex:[],sign:Math.sign(r.pts)};
+    o.pts+=r.pts;o.n++;if(o.ex.length<3&&r.ex.length)o.ex.push(...r.ex.slice(0,1).map(e=>({...e,file:f.name})));
+    byId.set(r.id,o)}));
+  const reasons=[...byId.values()].map(o=>({id:o.id,pts:o.pts/o.n,n:o.n,text:o.n>1?o.text.replace(/\d[\d.]*/g,'N')+'':o.text,textOne:o.text,ex:o.ex,total:Math.abs(o.pts)}))
+    .sort((a,b)=>b.total-a.total).slice(0,10);
+  return {score,files:ok.length,code,lines,reasons,flagged:ok.filter(f=>f.score>=65).length};
+}
+/*ANALYZER_END*/
+
+/* ---------- zip reading (no libraries) ---------- */
+async function inflateRaw(bytes){
+  const ds=new DecompressionStream('deflate-raw');
+  const stream=new Blob([bytes]).stream().pipeThrough(ds);
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+async function readZip(buf){
+  const dv=new DataView(buf),u8=new Uint8Array(buf);
+  let eocd=-1;
+  for(let i=u8.length-22;i>=Math.max(0,u8.length-66000);i--){if(dv.getUint32(i,true)===0x06054b50){eocd=i;break}}
+  if(eocd<0)throw new Error('Not a valid zip file');
+  const count=dv.getUint16(eocd+10,true),cdOff=dv.getUint32(eocd+16,true);
+  const out=[];let p=cdOff;const td=new TextDecoder('utf-8');
+  for(let n=0;n<count;n++){
+    if(dv.getUint32(p,true)!==0x02014b50)break;
+    const flags=dv.getUint16(p+8,true),method=dv.getUint16(p+10,true),csize=dv.getUint32(p+20,true),usize=dv.getUint32(p+24,true);
+    const nl=dv.getUint16(p+28,true),el=dv.getUint16(p+30,true),cl=dv.getUint16(p+32,true),lho=dv.getUint32(p+42,true);
+    const name=td.decode(u8.subarray(p+46,p+46+nl));
+    out.push({name,method,csize,usize,lho,flags});
+    p+=46+nl+el+cl;
+  }
+  return {u8,dv,entries:out};
+}
+async function zipEntryText(z,e){
+  const {u8,dv}=z;
+  if(dv.getUint32(e.lho,true)!==0x04034b50)throw new Error('bad header');
+  const nl=dv.getUint16(e.lho+26,true),el=dv.getUint16(e.lho+28,true);
+  const start=e.lho+30+nl+el;
+  const data=u8.subarray(start,start+e.csize);
+  let raw;
+  if(e.method===0)raw=data;else if(e.method===8)raw=await inflateRaw(data);else throw new Error('unsupported compression');
+  if(raw.subarray(0,4096).includes(0))return null;
+  return new TextDecoder('utf-8',{fatal:false}).decode(raw);
+}
+
+/* ---------- UI ---------- */
+const SKIP_DIR=/(^|\/)(node_modules|\.git|dist|build|out|vendor|venv|\.venv|__pycache__|\.next|\.idea|\.vscode|target|bin|obj|coverage|\.cache|__MACOSX)(\/|$)/i;
+const SKIP_FILE=/(\.min\.(js|css)|-lock\.json|package-lock\.json|yarn\.lock|pnpm-lock\.yaml|\.map|\.d\.ts)$/i;
+const MAX_FILES=400,MAX_BYTES=600000;
+const $=id=>document.getElementById(id);
+const resultEl=$('result'),statusEl=$('status');
+
+function el(tag,cls,...kids){const e=document.createElement(tag);if(cls)e.className=cls;kids.forEach(k=>{if(k==null)return;e.append(k.nodeType?k:document.createTextNode(k))});return e}
+const fmt=n=>(n>0?'+':n<0?'\u2212':'')+Math.abs(n).toFixed(1);
+
+function hunk(r,showFiles){
+  const pos=r.pts>0;
+  const body=el('div','body');
+  const label=showFiles&&r.n>1?r.textOne:r.text;
+  const first=el('span',null,label);
+  if(showFiles&&r.n>1){first.append(el('span','fcount',`  in ${r.n} files`))}
+  if(r.ex&&r.ex.length){
+    const d=el('details');const s=el('summary',null,first);d.append(s);
+    r.ex.forEach(x=>d.append(el('code',null,`${x.file?x.file+':':''}${x.line}  ${x.text}`)));
+    body.append(d);
+  }else body.append(first);
+  return el('div','hunk '+(pos?'pos':'neg'),el('div','pts',fmt(r.pts)),body);
+}
+
+function render(files,skipped){
+  resultEl.replaceChildren();
+  const agg=aggregate(files);
+  if(!agg){resultEl.append(el('div','empty','No analyzable code found. Files need at least a few lines of source code.'));return}
+  const head=el('div','verdict');
+  head.append(el('div','score',String(agg.score)));
+  const t=el('div');
+  t.append(el('h2',null,verdict(agg.score)));
+  const code=agg.code;
+  t.append(el('p',null,`Confidence: ${confidence(code,agg.score)}. Style evidence only, not proof of who wrote it.`));
+  head.append(t);
+  const ruler=el('div','ruler',el('div','bar'),el('div','ticks'));
+  const pin=el('div','pin');pin.style.left='0%';ruler.append(pin);
+  head.append(ruler);
+  head.append(el('div','rlabels',el('span',null,'0 human'),el('span',null,'100 AI')));
+  resultEl.append(head);
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{pin.style.left=agg.score+'%'}));
+  const stats=el('ul','stats');
+  const stat=(b,s)=>stats.append(el('li',null,el('b',null,String(b)),' '+s));
+  stat(agg.files,agg.files===1?'file analyzed':'files analyzed');stat(agg.code.toLocaleString(),'lines of code');
+  if(agg.files>1)stat(agg.flagged,'leaning AI (65+)');
+  if(skipped)stat(skipped,'skipped');
+  resultEl.append(stats);
+
+  resultEl.append(el('h3',null,'Why this score'));
+  const diff=el('div','diff');
+  if(agg.reasons.length)agg.reasons.forEach(r=>diff.append(hunk(r,agg.files>1)));
+  else diff.append(el('div','hunk',el('div','pts','0.0'),el('div','body','No strong signals either way.')));
+  resultEl.append(diff);
+  resultEl.append(el('p','small','+ points push toward AI, \u2212 points toward human. Short files are discounted.'));
+
+  if(files.length>1){
+    resultEl.append(el('h3',null,'Per file'));
+    const box=el('div','files');
+    files.slice().sort((a,b)=>b.score-a.score).forEach(f=>{
+      const mini=el('div','mini'+(f.score<50?' low':''),el('i'));mini.firstChild.style.width=f.score+'%';
+      const sum=el('summary',null,el('span','fname',f.name),mini,el('span','fscore',f.tooShort?'\u2014':String(f.score)));
+      const d=el('details',null,sum);
+      const inner=el('div','inner');
+      inner.append(el('div','small',f.tooShort?'Too little code to judge.':`${f.code} code lines, ${Math.round(f.ratio*100)}% comments. ${verdict(f.score)}.`));
+      if(f.reasons.length){const df=el('div','diff');f.reasons.forEach(r=>df.append(hunk(r,false)));inner.append(df)}
+      d.append(inner);box.append(d);
+    });
+    resultEl.append(box);
+  }
+  const row=el('div','row');
+  const copy=el('button','btn ghost','Copy report');copy.type='button';
+  copy.onclick=async()=>{
+    const lines=[`Provenance report`,`Score ${agg.score}/100 (${verdict(agg.score)}), ${agg.files} files, ${agg.code} code lines`,''];
+    agg.reasons.forEach(r=>lines.push(`${fmt(r.pts)}  ${r.textOne||r.text}`));
+    try{await navigator.clipboard.writeText(lines.join('\n'));copy.textContent='Copied'}catch(e){copy.textContent='Copy failed'}
+    setTimeout(()=>copy.textContent='Copy report',1500)};
+  const dl=el('button','btn ghost','Download JSON');dl.type='button';
+  dl.onclick=()=>{const b=new Blob([JSON.stringify({summary:{score:agg.score,verdict:verdict(agg.score),files:agg.files,codeLines:agg.code},files:files.map(f=>({name:f.name,score:f.score,codeLines:f.code,reasons:f.reasons.map(r=>({points:r.pts,text:r.text,examples:r.ex}))}))},null,2)],{type:'application/json'});
+    const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='provenance-report.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
+  row.append(copy,dl);resultEl.append(row);
+  resultEl.append(el('div','caveat','Detectors, including this one, are unreliable. Tidy, well-commented human code scores high, and AI code that a person edited scores low. Use the evidence as a reason to look closer, and trust commit history and the author\u2019s ability to explain the code over any score.'));
+}
+
+async function handleItems(items){
+  // items: [{name, file}]
+  statusEl.textContent='Reading files\u2026';
+  const results=[];let skipped=0;let budget=MAX_FILES;
+  try{
+    for(const it of items){
+      const lower=it.name.toLowerCase();
+      if(lower.endsWith('.zip')){
+        const z=await readZip(await it.file.arrayBuffer());
+        for(const e of z.entries){
+          if(e.name.endsWith('/'))continue;
+          if(budget<=0){skipped++;continue}
+          const ext=e.name.split('.').pop().toLowerCase();
+          if(SKIP_DIR.test(e.name)||SKIP_FILE.test(e.name)||!EXT_LANG[ext]||e.usize>MAX_BYTES){skipped++;continue}
+          let txt;try{txt=await zipEntryText(z,e)}catch(err){skipped++;continue}
+          if(txt==null){skipped++;continue}
+          budget--;results.push(analyze(txt,e.name));
+          if(results.length%20===0){statusEl.textContent=`Analyzed ${results.length} files\u2026`;await new Promise(r=>setTimeout(r))}
+        }
+      }else{
+        const ext=lower.split('.').pop();
+        if(SKIP_DIR.test(it.name)||SKIP_FILE.test(it.name)||it.file.size>MAX_BYTES||(!EXT_LANG[ext]&&it.file.size>0&&!/^(txt|md|json|yml|yaml)$/.test(ext)&&ext!==lower)){skipped++;continue}
+        if(!EXT_LANG[ext]&&!/^(txt)$/.test(ext)){skipped++;continue}
+        if(budget<=0){skipped++;continue}
+        budget--;results.push(analyze(await it.file.text(),it.name));
+      }
+    }
+    statusEl.textContent='';
+    render(results,skipped);
+  }catch(err){statusEl.textContent='Could not read that: '+err.message}
+}
+
+function paste(text,lang){
+  statusEl.textContent='';
+  render([analyze(text,'pasted.'+({py:'py',js:'js',html:'html',css:'css',c:'java'}[lang]||'js'))],0);
+}
+
+/* tabs */
+function selectTab(which){
+  ['files','paste'].forEach(k=>{
+    $('tab-'+k).setAttribute('aria-selected',String(k===which));
+    $('pane-'+k).classList.toggle('hidden',k!==which);
+  });
+}
+$('tab-files').onclick=()=>selectTab('files');
+$('tab-paste').onclick=()=>selectTab('paste');
+$('runPaste').onclick=()=>{const v=$('code').value;if(!v.trim()){statusEl.textContent='Paste some code first.';return}paste(v,$('lang').value)};
+
+/* files */
+const drop=$('drop');
+drop.onclick=()=>$('pick').click();
+drop.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('pick').click()}};
+$('folderBtn').onclick=()=>$('pickdir').click();
+$('pick').onchange=e=>{const fs=[...e.target.files];e.target.value='';if(fs.length)handleItems(fs.map(f=>({name:f.name,file:f})))};
+$('pickdir').onchange=e=>{const fs=[...e.target.files];e.target.value='';if(fs.length)handleItems(fs.map(f=>({name:f.webkitRelativePath||f.name,file:f})))};
+['dragenter','dragover'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('over')}));
+['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('over')}));
+drop.addEventListener('drop',e=>{const fs=[...e.dataTransfer.files];if(fs.length)handleItems(fs.map(f=>({name:f.name,file:f})))});
+window.addEventListener('dragover',e=>e.preventDefault());
+window.addEventListener('drop',e=>e.preventDefault());
+
+/* samples */
+const SAMPLE_AI=[
+'"""Utility functions for processing user data."""','','import logging','from typing import List, Dict, Optional','',
+'logger = logging.getLogger(__name__)','','# ============================','# Step 1: Data loading','# ============================','',
+'def load_user_records(file_path: str) -> List[Dict[str, str]]:','    """Load user records from a file.','','    Args:','        file_path: The path to the file containing the records.','','    Returns:','        A list of dictionaries representing the user records.','    """',
+'    # Initialize the list of records','    records: List[Dict[str, str]] = []','    try:','        # Open the file for reading','        with open(file_path, "r") as handle:','            # Loop through each line in the file',
+'            for line in handle:','                # Strip whitespace from the line','                records.append({"name": line.strip()})','    except Exception as error:','        logger.error(f"An error occurred: {error}")','    return records','',
+'# ============================','# Step 2: Data validation','# ============================','',
+'def validate_user_record(record: Dict[str, str]) -> bool:','    """Validate a single user record.','','    Args:','        record: The record to validate.','','    Returns:','        True if the record is valid, False otherwise.','    """',
+'    # Check if the record has a name','    try:','        return bool(record.get("name"))','    except Exception as error:','        print(f"\u2705 Validation failed: {error}")','        return False','',
+'def main() -> None:','    """Run the main program."""','    # Load the records','    records = load_user_records("users.txt")','    # Print the number of records','    print(f"Loaded {len(records)} records")','',
+'# Example usage','if __name__ == "__main__":','    main()'].join('\n');
+const SAMPLE_HUMAN=[
+'/*','@title: tiny runner','*/','','const p = "p"','const wl = "w"','const gb = bitmap`....`','let skip = 0,tc=0,mc = 0','let gk = 1, gm = 1,bk = 1, W = 8, H = 8','',
+'function say(t, y, c) {','  addText(t, { x: Math.max(0, 10 - (t.length >> 1)), y: y, color: c })','}','function hit(t, x, y) { return tilesWith(t).some(c => c[0].x == x && c[0].y == y) }','',
+'function hud() {','  addText("" + n, { x: 0, y: 0, color: color`7` })','  addText("50", { x: 18, y: 0, color: color`L` })','  if (lim) addText("" + Math.max(0, lim - mc), { x: 0, y: 2, color: color`6` })','}','','',
+'function tags() {','  const o = [], m = lv[n][0]','  if (gk > 1) o.push("SLOW GUARDS")','  if (gm > 1) o.push("FAST GUARDS")','  if (bk > 1) o.push("SLOW LASERS")','  if (!o.length) o.push("NO TWIST")','  return o','}',
+'//old: gk=2','function loadLevel(txt) {','  clearText()','  const q = lv[n], rr = q[0].trim().split("\\n")','  setMap(q[0])','  W = rr[0].length; H = rr.length','  gk = q[1]; gm = q[2]; bk = q[3]','  tc = 0','  mc = 0','  hud()','  // dont touch, breaks on web','  if (!txt) return','  say(q[6], 1, color`0`)','}',
+'onInput("w", () => { getFirst(p).y -= 1; mc++ })','onInput("s", () => { getFirst(p).y += 1; mc++ })','onInput("a", () => { getFirst(p).x -= 1; mc++ })','onInput("d", () => { getFirst(p).x += 1; mc++ })'].join('\n');
+$('sampleAI').onclick=()=>{selectTab('paste');$('lang').value='py';$('code').value=SAMPLE_AI;paste(SAMPLE_AI,'py')};
+$('sampleHuman').onclick=()=>{selectTab('paste');$('lang').value='js';$('code').value=SAMPLE_HUMAN;paste(SAMPLE_HUMAN,'js')};
+
+if(typeof module!=='undefined')module.exports={analyze,aggregate,verdict};
+</script>
+</body>
+</html>
